@@ -1,10 +1,13 @@
 """Ambil berita dari RSS, ranking, rangkum pakai Gemini, simpan ke data.json."""
 import calendar, html, json, os, re, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import urljoin
 import feedparser, requests
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; Beritaku/1.0)"}
-KEY = os.environ.get("GEMINI_API_KEY", "")
+KEY_FILE = Path(__file__).with_name("key.txt")
+KEY = os.environ.get("GEMINI_API_KEY") or (KEY_FILE.read_text(encoding="utf-8-sig").strip() if KEY_FILE.exists() else "")
 API = "https://generativelanguage.googleapis.com/v1beta"
 OUT = Path("data.json")
 PER_TOPIC = 30            # 3 halaman x 10
@@ -131,17 +134,41 @@ def pick(tid, pool, now):
     older = rank([i for i in items if 86400 < now - i["ts"] <= 3 * 86400 and i["url"] not in seen], now)
     return (day + older)[:PER_TOPIC]
 
-def og_image(url):
+JUNK = r"logo|icon|avatar|author|gravatar|sprite|pixel\.|1x1|badge|banner|/ads?/|doubleclick|placeholder|\.svg|\.gif|emoji|profile"
+
+def article_photos(url):
+    """Foto-foto di badan artikel (og:image + gambar di dalam <article>)."""
     try:
-        page = requests.get(url, headers=UA, timeout=15).text[:200000]
-        for tag in re.findall(r"<meta[^>]+>", page):
-            if re.search(r'["\']og:image["\']', tag):
-                m = re.search(r'content=["\'](https?://[^"\']+)', tag)
-                if m:
-                    return html.unescape(m.group(1))
+        r = requests.get(url, headers=UA, timeout=15)
+        r.raise_for_status()
+        page = r.text[:800000]
     except Exception:
-        pass
-    return ""
+        return []
+    page = re.sub(r"(?is)<(script|style|aside|nav|footer|header)\b.*?</\1>", " ", page)
+    blocks = re.findall(r"(?is)<article\b.*?</article>", page)
+    body = max(blocks, key=len) if blocks else ""   # tanpa <article>: cukup og:image
+    found = []
+    for tag in re.findall(r"(?i)<meta[^>]+>", page):
+        if re.search(r'["\']og:image["\']', tag):
+            m = re.search(r'content=["\']([^"\']+)', tag)
+            if m:
+                found.append(m.group(1))
+    for tag in re.findall(r"(?i)<img\b[^>]*>", body):
+        attr = dict(re.findall(r'([\w-]+)\s*=\s*["\']([^"\']*)["\']', tag))
+        width = attr.get("width", "")
+        if width.isdigit() and int(width) < 300:
+            continue
+        src = attr.get("data-src") or attr.get("data-lazy-src") or attr.get("src", "")
+        if src and not src.startswith("data:"):
+            found.append(src)
+    out, names = [], set()
+    for src in found:
+        full = urljoin(url, html.unescape(src))
+        name = full.split("?")[0].rsplit("/", 1)[-1]   # ukuran beda, foto sama
+        if full.startswith("http") and name not in names and not re.search(JUNK, full, re.I):
+            names.add(name)
+            out.append(full)
+    return out[:12]
 
 def find_model():
     """Pakai model Flash-Lite/Flash yang tersedia buat key ini, jadi nggak gampang basi."""
@@ -182,9 +209,10 @@ def summarize(model, batch):
 def main():
     now = time.time()
     try:
-        old = json.loads(OUT.read_text())
+        old = json.loads(OUT.read_text(encoding="utf-8"))
     except Exception:
         old = {"topics": []}
+    old_photos = {a["url"]: a["photos"] for t in old["topics"] for a in t["items"] if a.get("photos")}
     cache = {a["url"]: a for t in old["topics"] for a in t["items"] if a.get("poin")}
     pool = {sid: read_feed(sid, url) for sid, url in FEEDS.items()}
     if not any(pool.values()):
@@ -198,7 +226,7 @@ def main():
         except Exception as ex:
             print("::warning::Gemini nggak bisa dipakai:", ex)
     else:
-        print("::warning::GEMINI_API_KEY belum diisi, berita tampil tanpa rangkuman AI.")
+        print("::warning::API key Gemini belum diisi, berita tampil tanpa rangkuman AI.")
 
     selected = {tid: pick(tid, pool, now) for tid in TOPICS}
     # rangkum halaman 1 semua topik dulu, baru halaman 2 dan 3 (aman kalau kuota habis)
@@ -216,17 +244,22 @@ def main():
                 print(f"::warning::Rangkum {tid} gagal: {ex}")
             time.sleep(8)
 
+    need = list({a["url"] for items in selected.values() for a in items} - set(old_photos))
+    with ThreadPoolExecutor(8) as ex:
+        photos = {**old_photos, **dict(zip(need, ex.map(article_photos, need)))}
+
     topics = []
     for tid, items in selected.items():
         out = []
         for a in items:
             c = cache.get(a["url"], {})
-            image = a["image"] or c.get("image") or og_image(a["url"])
+            shots = photos.get(a["url"], [])
+            image = a["image"] or (shots[0] if shots else "")
             out.append({"url": a["url"], "title": a["title"], "source": a["source"], "ts": a["ts"],
-                        "media": a["media"], "image": image, "cuplikan": a["text"][:300],
+                        "media": a["media"], "image": image, "photos": shots, "cuplikan": a["text"][:300],
                         **{k: c[k] for k in ("judul", "poin", "pendapat", "detail") if k in c}})
         topics.append({"id": tid, "name": TOPICS[tid][0], "items": out})
-    OUT.write_text(json.dumps({"updated": int(now), "topics": topics}, ensure_ascii=False))
+    OUT.write_text(json.dumps({"updated": int(now), "topics": topics}, ensure_ascii=False), encoding="utf-8")
 
 if __name__ == "__main__":
     main()
