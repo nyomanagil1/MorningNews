@@ -14,15 +14,16 @@
 :root{transition:--a .6s,--b .6s;color-scheme:dark;--bg:#0d0a1f;--card:#1a1536;--tx:#f5f3ff;--mut:#b4aed6;--soft:#ffffff12;--a:#7c3aed;--b:#db2777}
 :root.light{color-scheme:light;--bg:#f6f3ff;--card:#fff;--tx:#1d1636;--mut:#665f85;--soft:#7c3aed12}
 *{box-sizing:border-box;margin:0}
-body{background:radial-gradient(900px 500px at 0 0,color-mix(in srgb,var(--a) 35%,transparent),transparent),radial-gradient(900px 600px at 100% 20%,color-mix(in srgb,var(--b) 28%,transparent),transparent),var(--bg);background-attachment:fixed;color:var(--tx);font:16px/1.5 -apple-system,system-ui,sans-serif;min-height:100vh;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+body{background:radial-gradient(900px 500px at 0 0,color-mix(in srgb,var(--a) 35%,transparent),transparent),radial-gradient(900px 600px at 100% 20%,color-mix(in srgb,var(--b) 28%,transparent),transparent),var(--bg);background-attachment:fixed;color:var(--tx);font:16px/1.5 -apple-system,system-ui,sans-serif;min-height:100vh;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);padding:calc(10px + env(safe-area-inset-top)) max(0px,calc((100% - 1400px)/2)) 6px}
-h1{font-size:30px;font-weight:800;padding:0 16px;width:max-content;background:linear-gradient(90deg,#f59e0b,#ec4899,#8b5cf6,#06b6d4);-webkit-background-clip:text;background-clip:text;color:transparent}
+h1{font-size:28px;line-height:1.25;white-space:nowrap;font-weight:800;padding:0 16px;width:max-content;background:linear-gradient(90deg,#f59e0b,#ec4899,#8b5cf6,#06b6d4);-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{color:var(--mut);font-size:13px;padding:0 16px}
-nav{position:relative;display:flex;gap:8px;overflow-x:auto;padding:10px 16px 8px;scrollbar-width:none}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;gap:6px;overflow-x:auto;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border-top:1px solid var(--soft);scrollbar-width:none;overscroll-behavior-x:contain}
+.tab:first-of-type{margin-left:auto}.tab:last-of-type{margin-right:auto}
 nav::-webkit-scrollbar{display:none}
-.tab{position:relative;z-index:1;background:transparent;box-shadow:inset 0 0 0 1px var(--soft);transition:color .25s}
+.tab{position:relative;z-index:1;padding:11px 16px;flex:0 0 auto;background:transparent;box-shadow:inset 0 0 0 1px var(--soft);transition:color .25s}
 .tab.on{color:#fff}
-#ind,#hov{position:absolute;top:10px;left:0;height:calc(100% - 18px);border-radius:99px;pointer-events:none;transition:transform .45s cubic-bezier(.3,1.25,.4,1),width .45s cubic-bezier(.3,1.25,.4,1),opacity .2s}
+#ind,#hov{position:absolute;top:0;left:0;height:40px;border-radius:99px;pointer-events:none;transition:transform .45s cubic-bezier(.3,1.25,.4,1),width .45s cubic-bezier(.3,1.25,.4,1),opacity .2s}
 #ind{background:linear-gradient(120deg,var(--a),var(--b));box-shadow:0 4px 16px color-mix(in srgb,var(--a) 55%,transparent)}
 #hov{opacity:0;box-shadow:inset 0 0 0 2px var(--b),0 0 14px color-mix(in srgb,var(--b) 45%,transparent)}
 @media(hover:none){#hov{display:none}}
@@ -93,8 +94,9 @@ dialog p{margin-bottom:12px;white-space:pre-line}
 dialog a.go{display:block;text-align:center;text-decoration:none;border-radius:99px;padding:14px}
 .close{position:sticky;top:calc(10px + env(safe-area-inset-top));margin:10px 12px -50px;float:left;z-index:1;background:#000a;color:#fff}
 </style></head><body>
-<header><div class="tools"><button id="rbtn" title="Refresh berita" aria-label="Refresh berita">↻</button><button id="theme"></button></div><h1>Morning News</h1><div class="sub" id="status">Memuat…</div><nav id="tabs"></nav></header>
+<header><div class="tools"><button id="rbtn" title="Refresh berita" aria-label="Refresh berita">↻</button><button id="theme"></button></div><h1>Morning News</h1><div class="sub" id="status">Memuat…</div></header>
 <main id="list"></main>
+<nav id="tabs" aria-label="Topik"></nav>
 <dialog id="detail"></dialog>
 <dialog id="lb" aria-label="Foto"></dialog>
 <dialog id="rf">
@@ -128,7 +130,7 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches, wide = () => 
 const ms = n => RM ? 0 : n;
 function setTheme(light) {
   document.documentElement.classList.toggle('light', light);
-  $('theme').textContent = light ? '🌙 Gelap' : '☀️ Terang';
+  $('theme').textContent = light ? '🌙' : '☀️'; $('theme').title = light ? 'Ganti ke mode gelap' : 'Ganti ke mode terang'; $('theme').setAttribute('aria-label', $('theme').title);
   store.set('light', light);
 }
 setTheme(store.get('light', false));
@@ -298,7 +300,9 @@ const guessRepo = () => {
   const h = location.hostname, p = location.pathname.split('/')[1];
   return h.endsWith('.github.io') && p ? h.split('.')[0] + '/' + p : '';
 };
-const gh = () => ({repo: guessRepo(), token: '', ...store.get('gh', {})});
+// Mau token ikut di file? Isi di sini (risiko: siapa pun yang buka situsnya bisa melihatnya).
+const PRESET = {repo: '', token: ''};
+const gh = () => { const v = store.get('gh', {}); return {repo: v.repo || PRESET.repo || guessRepo(), token: v.token || PRESET.token}; };
 function msg(t, err) { $('rmsg').textContent = t; $('rmsg').className = err ? 'err' : ''; }
 function busy(on) {
   refreshing = on; $('rbtn').classList.toggle('spin', on); $('rgo').disabled = on;
@@ -352,7 +356,7 @@ $('rgo').onclick = async () => {
 function place(node, b) {
   const was = node.style.opacity;
   if (node.id === 'hov' && was !== '1') node.style.transition = 'none';
-  node.style.width = b.offsetWidth + 'px';
+  node.style.width = b.offsetWidth + 'px'; node.style.height = b.offsetHeight + 'px'; node.style.top = b.offsetTop + 'px';
   node.style.transform = `translateX(${b.offsetLeft}px)`;
   node.style.opacity = 1;
   node.getBoundingClientRect(); node.style.transition = '';
